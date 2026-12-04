@@ -109,8 +109,9 @@
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
   .tabs button { font: 600 14px var(--sans); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer; }
   .tabs button[aria-selected="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
-  .goal-table { width: 100%; border-collapse: collapse; font: 13.5px var(--mono); }
-  .goal-table td, .goal-table th { padding: 6px 8px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .goal-table { width: 100%; border-collapse: collapse; font: 13.5px var(--mono); table-layout: fixed; }
+  .goal-table td, .goal-table th { padding: 6px 8px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .goal-table th:nth-child(1) { width: 26%; } .goal-table th:nth-child(2) { width: 34%; }
   .goal-table th { font: 600 12px var(--sans); color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; }
   .goal-table .why { font-family: var(--sans); color: var(--ink-soft); font-size: 13.5px; }
   .src { font: 13px/1.5 var(--mono); background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; max-height: 460px; overflow: auto; white-space: pre; margin: 0; }
