@@ -1,7 +1,11 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
+  <!-- Описание (2026): модуль database - нижний слой (entity + DAO). Ни от кого не зависит;
+       packaging не указан, значит jar: mvn package собирает target/database-<версия>.jar.
+       groupId и version не указаны - они наследуются из <parent> -->
   <parent>
-    <groupId>com.epam</groupId>
+    <!-- fix 2026: было com.epam -->
+    <groupId>io.github.dmitryderkach</groupId>
     <artifactId>Root</artifactId>
     <version>0.0.2-SNAPSHOT</version>
   </parent>

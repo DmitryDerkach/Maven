@@ -1,15 +1,23 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
+  <!-- Описание (2026): модуль service - сервисный слой и консольная программа runner.ApplicationRunner.
+       Зависит от модуля database. Собирается двумя способами (оба запускаются через java -jar):
+       1) "тонкий" target/service-<версия>.jar: только свои классы, а в манифесте Class-Path: lib/database-<версия>.jar,
+          поэтому рядом нужна папка target/lib/ (её заполняет maven-dependency-plugin);
+       2) "толстый" target/service-<версия>-jar-with-dependencies.jar: свои классы + классы всех зависимостей
+          в одном файле (maven-assembly-plugin). -->
   <parent>
-    <groupId>com.epam</groupId>
+    <!-- fix 2026: было com.epam -->
+    <groupId>io.github.dmitryderkach</groupId>
     <artifactId>Root</artifactId>
     <version>0.0.2-SNAPSHOT</version>
   </parent>
   <artifactId>service</artifactId>
-  
+
   <dependencies>
   	<dependency>
-  		<groupId>com.epam</groupId>
+  		<!-- fix 2026: было com.epam -->
+  		<groupId>io.github.dmitryderkach</groupId>
   		<artifactId>database</artifactId>
   		<version>0.0.2-SNAPSHOT</version>
   	</dependency>
@@ -69,6 +77,9 @@
   					</goals>
   					<phase>prepare-package</phase>
   					<configuration>
+  						<!-- fix 2026: без этого в lib/ копировались и зависимости для тестов (junit-4.11.jar, hamcrest-core-1.3.jar),
+  						     которые программе не нужны. runtime = то, что нужно при запуске (scope compile и runtime) -->
+  						<includeScope>runtime</includeScope>
   						<outputDirectory>
   							${project.build.directory}/lib
   						</outputDirectory>

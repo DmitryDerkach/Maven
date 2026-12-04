@@ -1,0 +1,19 @@
+# 2026: Tomcat 9 with the web module - the "one button" for the web application (./run.sh web).
+# ./run.sh web first builds Root/web/target/web/ (the unpacked web.war) and then starts this container;
+# the folder is mounted as the ROOT application, so it opens at http://localhost:8082/.
+# Tomcat 9 is the newest line with the javax.servlet API that UserServlet uses (Tomcat 10+ renamed it to jakarta.servlet).
+# Port 8082: the other lessons of the course use 8080 (Http_Servlets, MVC) and 8081 (FinalProjectRepository).
+name: maven-modules
+
+services:
+  tomcat:
+    image: tomcat:9.0.123-jre17
+    ports:
+      - "${TOMCAT_PORT:-8082}:8080"
+    volumes:
+      - ./Root/web/target/web:/usr/local/tomcat/webapps/ROOT:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

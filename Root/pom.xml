@@ -3,14 +3,18 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>com.epam</groupId>
+  <!-- Описание (2026): родительский (parent) проект курса. packaging pom - сам он ничего не компилирует,
+       а только перечисляет модули (<modules> внизу) и задаёт им общее: версию, кодировку, версию Java,
+       зависимости для тестов и версии плагинов (pluginManagement). Модули указывают его в <parent>. -->
+  <!-- fix 2026: был groupId com.epam - к компании EPAM этот учебный проект отношения не имеет -->
+  <groupId>io.github.dmitryderkach</groupId>
   <artifactId>Root</artifactId>
   <version>0.0.2-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>Root</name>
-  <!-- FIXME change it to the project's website -->
-  <url>http://www.example.com</url>
+  <!-- fix 2026: был шаблонный адрес из архетипа (http://www.example.com с пометкой FIXME) -->
+  <url>https://github.com/DmitryDerkach/Maven</url>
 
   <scm>
   	<connection>scm:git:git@github.com:DmitryDerkach/Maven.git</connection>
@@ -20,21 +24,27 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <maven.compiler.source>1.8</maven.compiler.source>
-    <maven.compiler.target>1.8</maven.compiler.target>
+    <!-- fix 2026: было source/target 1.8 здесь и 11 в модуле web - теперь одна версия Java для всех модулей.
+         release (а не source/target) ещё и проверяет, что код использует только API Java 11 -->
+    <maven.compiler.release>11</maven.compiler.release>
   </properties>
 
   <dependencies>
+    <!-- fix 2026: был JUnit 4.11 без единого теста; теперь JUnit 5 и тесты в каждом модуле.
+         Зависимость родителя достаётся всем модулям; scope test - только для тестов, в jar/war она не попадает -->
     <dependency>
-      <groupId>junit</groupId>
-      <artifactId>junit</artifactId>
-      <version>4.11</version>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.14.4</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
 
   <build>
   <plugins>
+  	<!-- 2026: mvn release:prepare - выпуск версии: убирает -SNAPSHOT, коммитит, ставит git-тег Root-<версия>
+  	     и поднимает версию до следующей -SNAPSHOT (так в 2021 появились тег Root-0.0.1 и версия 0.0.2-SNAPSHOT).
+  	     Посмотреть вживую, не трогая GitHub: ./run.sh release-demo -->
   	<plugin>
   		<groupId>org.apache.maven.plugins</groupId>
   		<artifactId>maven-release-plugin</artifactId>
@@ -59,7 +69,8 @@
         </plugin>
         <plugin>
           <artifactId>maven-surefire-plugin</artifactId>
-          <version>2.22.1</version>
+          <!-- fix 2026: было 2.22.1 - с JUnit 5.14 она молча находит 0 тестов ("Tests run: 0", BUILD SUCCESS) -->
+          <version>3.6.1</version>
         </plugin>
         <plugin>
           <artifactId>maven-jar-plugin</artifactId>

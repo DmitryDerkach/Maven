@@ -1,50 +1,75 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
+  <!-- Описание (2026): модуль web - веб-приложение (packaging war) из архетипа maven-archetype-webapp.
+       Зависит от модуля service (а через него - транзитивно - от database): mvn package кладёт оба jar
+       в WEB-INF/lib/ внутри target/web.war. Запуск в Tomcat 9: ./run.sh web -->
   <parent>
     <artifactId>Root</artifactId>
-    <groupId>com.epam</groupId>
+    <!-- fix 2026: было com.epam -->
+    <groupId>io.github.dmitryderkach</groupId>
     <version>0.0.2-SNAPSHOT</version>
   </parent>
 
-  <groupId>com.epam</groupId>
+  <!-- fix 2026: было com.epam -->
+  <groupId>io.github.dmitryderkach</groupId>
   <artifactId>web</artifactId>
   <version>0.0.2-SNAPSHOT</version>
   <packaging>war</packaging>
 
   <name>web Maven Webapp</name>
-  <!-- FIXME change it to the project's website -->
-  <url>http://www.example.com</url>
+  <!-- fix 2026: был шаблонный адрес из архетипа (http://www.example.com с пометкой FIXME) -->
+  <url>https://github.com/DmitryDerkach/Maven</url>
 
-  <properties>
-    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <maven.compiler.source>11</maven.compiler.source>
-    <maven.compiler.target>11</maven.compiler.target>
-  </properties>
+  <!-- fix 2026: здесь были свои maven.compiler.source/target 11 (в остальных модулях 1.8) -
+       теперь версия Java и кодировка наследуются из Root -->
 
   <dependencies>
-    <dependency>
-      <groupId>junit</groupId>
-      <artifactId>junit</artifactId>
-      <version>4.11</version>
-      <scope>test</scope>
-    </dependency>
+    <!-- fix 2026: был свой JUnit 4.11 - теперь JUnit 5 наследуется из Root -->
+	<!-- fix 2026: был javax.servlet:servlet-api 2.5 со scope compile - этот jar попадал в WEB-INF/lib
+	     внутри web.war, хотя Servlet API уже есть в самом Tomcat (Tomcat такой jar молча пропускает).
+	     provided = нужен для компиляции, но в war не кладётся. Версия 4.0 - та, что реализует Tomcat 9 -->
 	<dependency>
 	    <groupId>javax.servlet</groupId>
-	    <artifactId>servlet-api</artifactId>
-	    <version>2.5</version>
-	    <scope>compile</scope>
+	    <artifactId>javax.servlet-api</artifactId>
+	    <version>4.0.1</version>
+	    <scope>provided</scope>
 	</dependency>
 		<dependency>
-	    <groupId>com.epam</groupId> 
+	    <!-- fix 2026: было com.epam -->
+	    <groupId>io.github.dmitryderkach</groupId>
 	    <artifactId>service</artifactId>
 	    <version>0.0.2-SNAPSHOT</version>
 	    <scope>compile</scope>
 	</dependency>
+    <!-- 2026: Tomcat 9 внутри JUnit-теста (embedded) - тест UserServletTest запускает приложение без Docker.
+         Только для тестов: в war не попадает -->
+    <dependency>
+      <groupId>org.apache.tomcat.embed</groupId>
+      <artifactId>tomcat-embed-core</artifactId>
+      <version>9.0.123</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.tomcat.embed</groupId>
+      <artifactId>tomcat-embed-jasper</artifactId>
+      <version>9.0.123</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
     <finalName>web</finalName>
+    <plugins>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- 2026: те же флаги, что передают стартовые скрипты Tomcat на Java 9+ (защита от утечек памяти
+               при остановке приложения); без них embedded Tomcat в тестах печатает предупреждения -->
+          <argLine>--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
     <pluginManagement><!-- lock down plugins versions to avoid using Maven defaults (may be moved to parent pom) -->
       <plugins>
         <plugin>
@@ -62,7 +87,8 @@
         </plugin>
         <plugin>
           <artifactId>maven-surefire-plugin</artifactId>
-          <version>2.22.1</version>
+          <!-- fix 2026: было 2.22.1 - с JUnit 5.14 она молча находит 0 тестов (как и в Root) -->
+          <version>3.6.1</version>
         </plugin>
         <plugin>
           <artifactId>maven-war-plugin</artifactId>

@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maven under the hood</title>
+<meta name="description" content="One parent POM, three modules, three kinds of packages and a release: what mvn package and mvn release:prepare really do in a 2021 Maven lesson - recorded from this repository's code.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F2430'/%3E%3Crect x='7' y='7' width='18' height='5' rx='1.5' fill='%23E8572A'/%3E%3Crect x='7' y='14' width='8' height='11' rx='1.5' fill='%23F2A93B'/%3E%3Crect x='17' y='14' width='8' height='11' rx='1.5' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F4F1EA;
+    --sheet: #FFFFFF;
+    --ink: #1F2430;
+    --ink-soft: #586072;
+    --rule: #DCD6C8;
+    --term: #1B1F29;
+    --term-ink: #E6E8EE;
+    --term-dim: #8A93A6;
+    --red: #E8572A;
+    --red-deep: #B8401C;
+    --amber: #F2A93B;
+    --root: #6B5BD2;
+    --db: #1E8C6E;
+    --svc: #2F6FD0;
+    --web: #D2582E;
+    --meta: #8A8F9C;
+    --root-wash: #ECE9FB;
+    --db-wash: #DFF3EC;
+    --svc-wash: #E2ECFA;
+    --web-wash: #FBE8DF;
+    --meta-wash: #EEEFF2;
+    --ok: #1E8C6E;
+    --bad: #C8323B;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    --sans: "IBM Plex Sans", system-ui, sans-serif;
+    --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 var(--sans); }
+  a { color: var(--red-deep); }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  code { font: 0.9em var(--mono); background: rgba(31,36,48,.07); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .grid2 > *, .grid3 > *, .hero-grid > *, .reactor > * { min-width: 0; }
+
+  /* hero */
+  header.hero { padding: 44px 0 36px; }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: center; }
+  .kicker { font: 600 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--red-deep); margin: 0 0 10px; }
+  h1 { font: 800 clamp(38px, 6vw, 68px)/1 var(--display); letter-spacing: -0.02em; margin: 0 0 18px; }
+  h1 em { font-style: normal; color: var(--red); }
+  .hero p { font-size: 19px; color: var(--ink-soft); max-width: 34em; margin: 0 0 14px; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .btn { display: inline-block; font: 600 16px var(--sans); text-decoration: none; padding: 10px 16px; border-radius: 6px;
+    border: 2px solid var(--ink); color: var(--ink); background: transparent; cursor: pointer; }
+  .btn.primary { background: var(--ink); color: var(--sheet); }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .hero p.recorded { font: 13px/1.5 var(--mono); color: var(--ink-soft); margin-top: 16px; }
+  .line-svg { width: 100%; height: auto; display: block; }
+
+  section { padding: 46px 0; border-top: 1px solid var(--rule); }
+  h2 { font: 800 clamp(27px, 3.6vw, 40px)/1.08 var(--display); margin: 0 0 10px; letter-spacing: -0.01em; }
+  h3 { margin: 0 0 6px; font-size: 18px; }
+  .lede { color: var(--ink-soft); max-width: 54em; margin: 0 0 26px; }
+  .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 18px; }
+  .note { font-size: 15px; color: var(--ink-soft); }
+  .tag { display: inline-block; font: 600 12px var(--mono); padding: 2px 7px; border-radius: 4px; }
+
+  /* module colours */
+  .m-Root { --m: var(--root); --mw: var(--root-wash); }
+  .m-database { --m: var(--db); --mw: var(--db-wash); }
+  .m-service { --m: var(--svc); --mw: var(--svc-wash); }
+  .m-web { --m: var(--web); --mw: var(--web-wash); }
+  .m-meta { --m: var(--meta); --mw: var(--meta-wash); }
+  .chip { display: inline-block; font: 600 12.5px var(--mono); padding: 2px 8px; border-radius: 4px; background: var(--mw); color: var(--m); border: 1px solid color-mix(in srgb, var(--m) 30%, transparent); }
+
+  /* terminal */
+  .term { background: var(--term); color: var(--term-ink); border-radius: 8px; padding: 12px 14px; font: 13.5px/1.55 var(--mono);
+    white-space: pre-wrap; word-break: break-word; margin: 0; overflow-x: auto; }
+  .term .prompt { color: var(--amber); }
+  .term .dim { color: var(--term-dim); }
+  .term .err { color: #FF8A80; }
+  .term .ok { color: #7EE0B5; }
+  .term .hl { background: rgba(242,169,59,.22); border-radius: 3px; }
+
+  /* section 1: the reactor */
+  .reactor { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 26px; align-items: start; }
+  .modules { display: grid; gap: 10px; }
+  .module { text-align: left; width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center;
+    background: var(--sheet); border: 2px solid var(--rule); border-left: 8px solid var(--m); border-radius: 10px; padding: 12px 14px;
+    cursor: pointer; font: inherit; color: inherit; transition: box-shadow .2s, transform .2s, border-color .2s; }
+  .module:hover { border-color: var(--m); }
+  .module[aria-pressed="true"] { border-color: var(--m); box-shadow: 0 0 0 3px var(--mw); }
+  .module.building { transform: translateX(6px); box-shadow: 0 0 0 4px color-mix(in srgb, var(--m) 35%, transparent); }
+  .module .num { font: 800 22px var(--display); color: var(--m); }
+  .module .name { font: 600 17px var(--mono); }
+  .module .desc { grid-column: 2 / 4; font-size: 14px; color: var(--ink-soft); }
+  .module .pack { font: 600 12px var(--mono); color: var(--m); }
+  .module .deps { grid-column: 2 / 4; font: 12.5px var(--mono); color: var(--ink-soft); }
+  .module .done { color: var(--ok); font-weight: 600; }
+  .phases { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+  .phases li { font: 600 12px var(--mono); padding: 4px 8px; border-radius: 20px; background: var(--sheet); border: 1px solid var(--rule); color: var(--ink-soft); transition: background .2s, color .2s; }
+  .phases li.on { background: var(--amber); border-color: var(--amber); color: var(--ink); }
+  .phases li.passed { background: var(--meta-wash); color: var(--ink); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .tabs button { font: 600 14px var(--sans); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+  .goal-table { width: 100%; border-collapse: collapse; font: 13.5px var(--mono); }
+  .goal-table td, .goal-table th { padding: 6px 8px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .goal-table th { font: 600 12px var(--sans); color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; }
+  .goal-table .why { font-family: var(--sans); color: var(--ink-soft); font-size: 13.5px; }
+  .src { font: 13px/1.5 var(--mono); background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; max-height: 460px; overflow: auto; white-space: pre; margin: 0; }
+  .src .c { color: #8A8F9C; }
+  .src .t { color: var(--svc); }
+  .src .v { color: var(--red-deep); font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
+  #replayLog { height: 220px; overflow-y: auto; }
+
+  /* section 2: packages */
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .pkg h3 { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .pkg .file { font: 600 13px var(--mono); color: var(--ink-soft); overflow-wrap: anywhere; }
+  .tree { list-style: none; margin: 10px 0; padding: 0; font: 13px/1.45 var(--mono); }
+  .tree li { padding: 3px 8px; border-left: 4px solid var(--m); background: var(--mw); margin: 3px 0; border-radius: 0 4px 4px 0; overflow-wrap: anywhere; }
+  .tree li small { color: var(--ink-soft); font-family: var(--sans); }
+  .manifest { font: 12.5px/1.5 var(--mono); background: var(--meta-wash); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+  .manifest .key { color: var(--red-deep); font-weight: 600; }
+  .switch { display: flex; align-items: center; gap: 10px; font-size: 15px; margin: 10px 0; }
+  .switch input { width: 20px; height: 20px; accent-color: var(--db); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+
+  /* section 3: http */
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  .wire { font: 13.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; }
+  .wire .crlf { color: #B5BAC5; font-size: 11px; }
+  .wire .start { font-weight: 600; }
+  .wire .hname { color: var(--svc); }
+  .wire .s2 { color: var(--ok); } .wire .s4 { color: var(--bad); }
+  .chain { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 600 13px var(--mono); margin: 14px 0 0; }
+  .chain .arrow { color: var(--ink-soft); }
+
+  /* section 4: release */
+  .stepper { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 0 0 14px; padding: 0; list-style: none; counter-reset: ph; }
+  .stepper button { width: 100%; text-align: left; font: 600 12.5px var(--mono); padding: 7px 8px; border-radius: 6px; border: 1px solid var(--rule);
+    background: var(--sheet); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+  .stepper button .n { color: var(--ink-soft); margin-right: 4px; }
+  .stepper button.git { border-left: 5px solid var(--red); }
+  .stepper button.build { border-left: 5px solid var(--svc); }
+  .stepper button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+  .stepper button[aria-pressed="true"] .n { color: var(--amber); }
+  .phase-info { min-height: 120px; }
+  .gitline { display: grid; gap: 10px; margin: 18px 0; }
+  .commit { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .commit .dot { width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--ink); background: var(--sheet); margin-top: 4px; }
+  .commit.new .dot { border-color: var(--red); background: var(--red); }
+  .commit .msg { font: 600 14px var(--mono); overflow-wrap: anywhere; }
+  .commit .msg .ref { font-size: 12px; margin-left: 6px; }
+  .diff { font: 12.5px/1.5 var(--mono); white-space: pre; overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 10px; margin: 8px 0 0; }
+  .diff .add { background: var(--db-wash); color: #0F5F49; display: block; }
+  .diff .del { background: #FBE3E4; color: #8E1F27; display: block; }
+  .diff .hunk { color: var(--root); display: block; }
+  .diff .ctx { display: block; }
+  .diff .file { font-weight: 600; display: block; margin-top: 6px; }
+  details summary { cursor: pointer; font-weight: 600; }
+
+  /* section 5: 2021 */
+  .timeline { list-style: none; margin: 0; padding: 0; border-left: 3px solid var(--rule); }
+  .timeline li { position: relative; padding: 0 0 22px 22px; }
+  .timeline li::before { content: ""; position: absolute; left: -10px; top: 4px; width: 15px; height: 15px; border-radius: 50%; background: var(--sheet); border: 3px solid var(--ink); }
+  .timeline li.plugin::before { background: var(--red); border-color: var(--red); }
+  .timeline .when { font: 600 14px var(--mono); color: var(--red-deep); }
+  .timeline .what { font: 600 15px var(--mono); overflow-wrap: anywhere; }
+  .timeline p { margin: 4px 0 0; color: var(--ink-soft); font-size: 15.5px; }
+
+  /* section 6: spring */
+  .compare { width: 100%; border-collapse: collapse; background: var(--sheet); border-radius: 10px; overflow: hidden; font-size: 15px; }
+  .compare th, .compare td { padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+  .compare th { background: var(--ink); color: var(--sheet); font: 600 14px var(--sans); }
+  .compare td:first-child { font-weight: 600; width: 22%; }
+  .table-scroll { overflow-x: auto; }
+
+  footer { padding: 30px 0 50px; border-top: 1px solid var(--rule); color: var(--ink-soft); font-size: 15px; }
+
+  @media (max-width: 900px) {
+    .hero-grid, .reactor, .grid2, .grid3 { grid-template-columns: minmax(0, 1fr); }
+    .compare { min-width: 640px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="kicker">dmdev course · Maven · 2021 → 2026</p>
+      <h1>Maven <em>under the hood</em></h1>
+      <p>One parent POM, three modules, three kinds of packages and one release. Everything below was recorded by
+        running this repository's code - the build log, the files inside the jars, Tomcat's answers and the commits
+        of <code>mvn release:prepare</code>.</p>
+      <div class="links">
+        <a class="btn primary" href="#reactor">Replay the build</a>
+        <a class="btn" href="https://github.com/DmitryDerkach/Maven">GitHub repository</a>
+        <a class="btn" href="https://codespaces.new/DmitryDerkach/Maven?quickstart=1">Run it in Codespaces</a>
+      </div>
+      <p class="recorded" id="recorded"></p>
+    </div>
+    <svg class="line-svg" viewBox="0 0 520 330" role="img" aria-labelledby="lineTitle">
+      <title id="lineTitle">Root/pom.xml lists three modules; database becomes a jar, service becomes a thin jar with lib/ and a fat jar, web becomes web.war that contains both jars</title>
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#586072"/></marker></defs>
+      <rect x="150" y="8" width="220" height="50" rx="9" fill="#ECE9FB" stroke="#6B5BD2" stroke-width="2"/>
+      <text x="260" y="31" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-weight="600" font-size="15" fill="#1F2430">Root/pom.xml</text>
+      <text x="260" y="49" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#586072">packaging pom · &lt;modules&gt;</text>
+      <g font-family="IBM Plex Mono, monospace" font-weight="600" font-size="14" text-anchor="middle">
+        <rect x="14" y="112" width="140" height="46" rx="9" fill="#DFF3EC" stroke="#1E8C6E" stroke-width="2"/><text x="84" y="140" fill="#1F2430">database</text>
+        <rect x="190" y="112" width="140" height="46" rx="9" fill="#E2ECFA" stroke="#2F6FD0" stroke-width="2"/><text x="260" y="140" fill="#1F2430">service</text>
+        <rect x="366" y="112" width="140" height="46" rx="9" fill="#FBE8DF" stroke="#D2582E" stroke-width="2"/><text x="436" y="140" fill="#1F2430">web</text>
+      </g>
+      <g stroke="#586072" stroke-width="1.6" fill="none" stroke-dasharray="4 4">
+        <path d="M220 58 L 90 110"/><path d="M260 58 L 260 110"/><path d="M300 58 L 430 110"/>
+      </g>
+      <g stroke="#1F2430" stroke-width="2" fill="none" marker-end="url(#ah)">
+        <path d="M190 135 L 158 135"/><path d="M366 135 L 334 135"/>
+      </g>
+      <text x="174" y="127" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="#586072">uses</text>
+      <text x="350" y="127" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="#586072">uses</text>
+      <g stroke="#586072" stroke-width="1.6" fill="none" marker-end="url(#ah)">
+        <path d="M84 158 L 84 206"/><path d="M240 158 L 200 206"/><path d="M280 158 L 318 206"/><path d="M436 158 L 436 206"/>
+      </g>
+      <g font-family="IBM Plex Mono, monospace" font-size="12">
+        <rect x="14" y="210" width="140" height="40" rx="6" fill="#fff" stroke="#1E8C6E"/><text x="84" y="235" text-anchor="middle" fill="#1F2430">database.jar</text>
+        <rect x="166" y="210" width="98" height="40" rx="6" fill="#fff" stroke="#2F6FD0"/><text x="215" y="228" text-anchor="middle" fill="#1F2430">thin jar</text><text x="215" y="243" text-anchor="middle" fill="#586072" font-size="10.5">+ lib/</text>
+        <rect x="272" y="210" width="98" height="40" rx="6" fill="#fff" stroke="#2F6FD0"/><text x="321" y="228" text-anchor="middle" fill="#1F2430">fat jar</text><text x="321" y="243" text-anchor="middle" fill="#586072" font-size="10.5">all in one</text>
+        <rect x="380" y="210" width="112" height="104" rx="6" fill="#fff" stroke="#D2582E"/><text x="436" y="230" text-anchor="middle" font-weight="600" fill="#1F2430">web.war</text>
+        <rect x="390" y="242" width="92" height="26" rx="4" fill="#E2ECFA"/><text x="436" y="259" text-anchor="middle" font-size="10.5" fill="#1F2430">service.jar</text>
+        <rect x="390" y="276" width="92" height="26" rx="4" fill="#DFF3EC"/><text x="436" y="293" text-anchor="middle" font-size="10.5" fill="#1F2430">database.jar</text>
+      </g>
+      <text x="14" y="300" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#586072">mvn package · java -jar · Tomcat 9</text>
+    </svg>
+  </div>
+</header>
+
+<main>
+<section id="reactor">
+  <div class="wrap">
+    <h2>1. The reactor: one command, four projects</h2>
+    <p class="lede"><code>./mvnw clean package</code> in <code>Root/</code> reads <code>Root/pom.xml</code>, finds its
+      <code>&lt;modules&gt;</code> and sorts them so that every module is built after the modules it depends on.
+      Maven calls this list the <em>reactor</em>. Then, module by module, it walks the lifecycle phases and runs the
+      plugin goals bound to them. Press <b>Replay</b> to watch the real log of this commit, or pick a module.</p>
+    <div class="reactor">
+      <div>
+        <div class="modules" id="modules"></div>
+        <div class="controls">
+          <button class="btn primary" id="replay">▶ Replay the build</button>
+          <button class="btn" id="replayStop" disabled>Stop</button>
+          <span class="note" id="replayState"></span>
+        </div>
+      </div>
+      <div>
+        <ul class="phases" id="phases" aria-label="lifecycle phases"></ul>
+        <div class="tabs" role="tablist" id="moduleTabs">
+          <button role="tab" aria-selected="true" data-tab="goals">Plugin goals</button>
+          <button role="tab" aria-selected="false" data-tab="pom">pom.xml</button>
+          <button role="tab" aria-selected="false" data-tab="log">Build log</button>
+        </div>
+        <div id="moduleView"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="packages">
+  <div class="wrap">
+    <h2>2. Three packages from two modules</h2>
+    <p class="lede">The <code>service</code> module is packaged twice, and the <code>web</code> module packs both other modules
+      inside itself. Colours show where every file comes from. The lists are the real contents of the files
+      Maven built for this commit.</p>
+    <div class="legend" id="legend"></div>
+    <div class="grid3" id="pkgs"></div>
+  </div>
+</section>
+
+<section id="tomcat">
+  <div class="wrap">
+    <h2>3. web.war on Tomcat 9</h2>
+    <p class="lede"><code>./run.sh web</code> starts Tomcat 9 in Docker with the unpacked <code>web.war</code> as its ROOT
+      application. Tomcat gives the servlet API (that is why the pom marks <code>javax.servlet-api</code> as
+      <code>provided</code>); the classes of <code>service</code> and <code>database</code> come from
+      <code>WEB-INF/lib</code>. These are the exact bytes that went over the socket.</p>
+    <div class="tabs" role="tablist" id="httpTabs"></div>
+    <div class="grid2">
+      <div><h3>Request</h3><pre class="wire" id="httpReq"></pre></div>
+      <div><h3>Response</h3><pre class="wire" id="httpRes"></pre></div>
+    </div>
+    <p class="note" id="httpNote"></p>
+  </div>
+</section>
+
+<section id="release">
+  <div class="wrap">
+    <h2>4. <code>mvn release:prepare</code>, step by step</h2>
+    <p class="lede"><code>./run.sh release-demo</code> clones this repository into <code>Root/target/release-demo</code>
+      and runs <code>maven-release-plugin</code> there with <code>-DpushChanges=false</code>, so nothing reaches GitHub.
+      The plugin goes through 17 phases. The <span class="tag" style="background:var(--svc-wash);color:var(--svc)">blue</span> ones build,
+      the <span class="tag" style="background:var(--web-wash);color:var(--red-deep)">red</span> ones write to git.</p>
+    <ol class="stepper" id="stepper"></ol>
+    <div class="card phase-info" id="phaseInfo"></div>
+    <h3 style="margin-top:26px">What git looks like afterwards</h3>
+    <div class="gitline" id="gitline"></div>
+  </div>
+</section>
+
+<section id="y2021">
+  <div class="wrap">
+    <h2>5. What happened here on 20 December 2021</h2>
+    <p class="lede">The repository's history is the trace of a first real <code>release:prepare</code>. The plugin's own
+      “prepare release” commit is missing - three <code>///</code> commits stand there instead. The timestamps
+      inside the committed <code>release.properties</code> help to read it.</p>
+    <div class="grid2">
+      <ol class="timeline" id="timeline"></ol>
+      <div>
+        <div class="card">
+          <h3>release.properties - the plugin's memory</h3>
+          <p class="note">The plugin writes the last finished phase here. If it stops, <code>mvn release:prepare</code>
+            started again resumes after that phase. This file was committed twice in 2021 (it is in
+            <code>.gitignore</code> now):</p>
+          <div id="props"></div>
+          <p class="note">With <code>pushChanges=true</code> (the default, also in this file) the plugin pushed the
+            tag and the last commit to the <code>&lt;scm&gt;</code> address. That is how <code>Root-0.0.1</code> got to GitHub.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="spring">
+  <div class="wrap">
+    <h2>6. From this lesson to Spring Boot</h2>
+    <p class="lede">The course continues with Hibernate and Spring. A Spring Boot project is a Maven project too, and
+      every piece of this lesson is still there, only prepared for you.</p>
+    <div class="table-scroll">
+      <table class="compare">
+        <thead><tr><th>Here (2021)</th><th>What it is</th><th>In a Spring Boot project</th></tr></thead>
+        <tbody>
+          <tr><td><code>Root/pom.xml</code> as <code>&lt;parent&gt;</code></td><td>One place for versions, encoding, Java version and plugin versions (<code>pluginManagement</code>)</td><td><code>spring-boot-starter-parent</code> is the parent: it fixes versions of hundreds of libraries (<code>dependencyManagement</code>) and plugins</td></tr>
+          <tr><td><code>&lt;modules&gt;</code>: database → service → web</td><td>The reactor builds them in dependency order</td><td>Bigger Spring applications are split the same way: a persistence module, a service module, a web module</td></tr>
+          <tr><td><code>jar-with-dependencies</code> (maven-assembly-plugin)</td><td>All classes of all jars unpacked into one jar</td><td><code>spring-boot-maven-plugin</code> (<code>repackage</code>) keeps the jars whole in <code>BOOT-INF/lib</code> and adds its own launcher that loads them</td></tr>
+          <tr><td>thin jar + <code>Class-Path: lib/</code></td><td>The JVM itself finds the other jars by the manifest</td><td>Rare in Boot; the closest idea is the layered jar for Docker images</td></tr>
+          <tr><td><code>web.war</code> in an external Tomcat</td><td>Tomcat is installed separately, the war is copied into it</td><td><code>spring-boot-starter-web</code> puts Tomcat inside the jar: <code>java -jar app.jar</code> starts the web server. A war for an external Tomcat is still possible</td></tr>
+          <tr><td><code>javax.servlet-api</code> as <code>provided</code></td><td>Compile against it, but the server has it</td><td>The same trick: <code>spring-boot-starter-tomcat</code> as <code>provided</code> when a Boot app is built as a war</td></tr>
+          <tr><td><code>mvn release:prepare</code></td><td>Version without -SNAPSHOT, commit, tag, next -SNAPSHOT</td><td>Still used; many teams now do the same from CI (a tag pushed from GitHub Actions)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    Source, README and the one-command scripts: <a href="https://github.com/DmitryDerkach/Maven">github.com/DmitryDerkach/Maven</a>.
+    The data on this page is regenerated by <code>site/capture.py</code> in GitHub Actions on every push.
+  </div>
+</footer>
+
+<script src="captures.js"></script>
+<script>
+(function () {
+  "use strict";
+  var C = window.CAPTURES;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+
+  $("recorded").textContent = "Recorded from commit " + C.commit + " · " + C.java.replace(/ version "([^"]+)".*/, " $1") + " · Maven " + C.maven + " · " + C.generated;
+
+  /* ---------- 1. reactor ---------- */
+  var MODULES = {
+    Root: { pack: "pom", desc: "The parent: lists the modules, gives them version, Java 11, JUnit and plugin versions. Builds nothing itself.", deps: "parent of all three" },
+    database: { pack: "jar", desc: "Entity User + UserDao (a stub that finds nobody).", deps: "depends on: nothing" },
+    service: { pack: "jar ×2", desc: "UserService, UserDto and the console program runner.ApplicationRunner.", deps: "depends on: database" },
+    web: { pack: "war", desc: "index.jsp + UserServlet on /user; calls UserService.", deps: "depends on: service (and database through it)" }
+  };
+  var PHASES = ["clean", "process-resources", "compile", "process-test-resources", "test-compile", "test", "prepare-package", "package"];
+  function phaseOf(g) {
+    var key = g.plugin + ":" + g.goal;
+    return { "clean:clean": "clean", "resources:resources": "process-resources", "compiler:compile": "compile",
+      "resources:testResources": "process-test-resources", "compiler:testCompile": "test-compile", "surefire:test": "test",
+      "dependency:copy-dependencies": "prepare-package", "jar:jar": "package", "assembly:single": "package", "war:war": "package" }[key] || "";
+  }
+  function why(g) {
+    var key = g.plugin + ":" + g.goal;
+    var configured = g.execution.indexOf("default-") !== 0;
+    var text = { "clean:clean": "deletes target/", "resources:resources": "copies src/main/resources to target/classes",
+      "compiler:compile": "javac src/main/java → target/classes", "resources:testResources": "copies src/test/resources",
+      "compiler:testCompile": "javac src/test/java → target/test-classes", "surefire:test": "runs the JUnit tests",
+      "dependency:copy-dependencies": "copies runtime dependencies to target/lib", "jar:jar": "zips target/classes into a jar (+ manifest)",
+      "assembly:single": "builds the jar-with-dependencies", "war:war": "builds web.war (WEB-INF/classes, WEB-INF/lib)" }[key] || "";
+    return text + (configured ? " - configured in this module's pom.xml (execution " + g.execution + ")" : " - bound by default for this packaging");
+  }
+  var order = C.build.order;
+  var modulesEl = $("modules");
+  order.forEach(function (m, i) {
+    var b = document.createElement("button");
+    b.className = "module m-" + m;
+    b.id = "mod-" + m;
+    b.setAttribute("aria-pressed", i === 0 ? "false" : "false");
+    b.innerHTML = '<span class="num">' + (i + 1) + '</span><span class="name">' + m + '</span><span class="pack">' + MODULES[m].pack +
+      '</span><span class="desc">' + esc(MODULES[m].desc) + '</span><span class="deps">' + esc(MODULES[m].deps) +
+      ' · <span class="time">built in ' + esc(C.build.times[m] || "?") + "</span></span>";
+    b.addEventListener("click", function () { stopReplay(); select(m); });
+    modulesEl.appendChild(b);
+  });
+  var phasesEl = $("phases");
+  PHASES.forEach(function (p) { var li = document.createElement("li"); li.textContent = p; li.dataset.phase = p; phasesEl.appendChild(li); });
+
+  var current = "service", tab = "goals";
+  function highlightPom(text) {
+    return esc(text).replace(/(&lt;!--[\s\S]*?--&gt;)/g, '<span class="c">$1</span>')
+      .replace(/(&lt;\/?)([\w.:-]+)/g, function (all, a, name) { return a + '<span class="t">' + name + "</span>"; })
+      .replace(/(\d+\.\d+\.\d+(?:-SNAPSHOT)?)/g, '<span class="v">$1</span>');
+  }
+  function renderModule() {
+    var view = $("moduleView");
+    if (tab === "pom") {
+      view.innerHTML = '<p class="note">Root/' + (current === "Root" ? "" : current + "/") + "pom.xml (comments in Russian were added in 2026)</p>" +
+        '<pre class="src">' + highlightPom(C.poms[current]) + "</pre>";
+    } else if (tab === "log") {
+      view.innerHTML = '<pre class="term" id="replayLog">' + C.build.lines.map(esc).join("\n") + "</pre>";
+    } else {
+      var rows = C.build.goals.filter(function (g) { return g.module === current; }).map(function (g) {
+        return "<tr><td>" + esc(phaseOf(g)) + "</td><td><b>" + esc(g.plugin + ":" + g.goal) + "</b><br><span class=\"note\">" + esc(g.plugin + " " + g.version) +
+          '</span></td><td class="why">' + esc(why(g)) + "</td></tr>";
+      }).join("");
+      var t = C.build.tests[current];
+      view.innerHTML = '<table class="goal-table"><thead><tr><th>Phase</th><th>Goal</th><th>What it does</th></tr></thead><tbody>' + rows + "</tbody></table>" +
+        (t ? '<p class="note">Tests: <b>' + t.run + " run, " + t.failures + " failures</b> in <code>" + esc(t.class) + "</code></p>" :
+          '<p class="note">Root has <code>packaging pom</code>: only <code>clean</code> runs - its job is to describe the modules.</p>');
+    }
+    document.querySelectorAll("#moduleTabs button").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === tab)); });
+  }
+  function select(m) {
+    current = m;
+    document.querySelectorAll(".module").forEach(function (b) { b.setAttribute("aria-pressed", String(b.id === "mod-" + m)); });
+    var phases = C.build.goals.filter(function (g) { return g.module === m; }).map(phaseOf);
+    document.querySelectorAll("#phases li").forEach(function (li) { li.className = phases.indexOf(li.dataset.phase) >= 0 ? "passed" : ""; });
+    if (tab === "log") tab = "goals";
+    renderModule();
+  }
+  document.querySelectorAll("#moduleTabs button").forEach(function (b) {
+    b.addEventListener("click", function () { stopReplay(); tab = b.dataset.tab; renderModule(); });
+  });
+  select("service");
+
+  var timer = null;
+  function stopReplay() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    document.querySelectorAll(".module").forEach(function (b) { b.classList.remove("building"); });
+    $("replay").disabled = false; $("replayStop").disabled = true;
+  }
+  $("replayStop").addEventListener("click", function () { stopReplay(); $("replayState").textContent = "stopped"; });
+  $("replay").addEventListener("click", function () {
+    stopReplay();
+    tab = "log";
+    var view = $("moduleView");
+    view.innerHTML = '<pre class="term" id="replayLog"></pre>';
+    document.querySelectorAll("#moduleTabs button").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === "log")); });
+    var log = $("replayLog");
+    var lines = C.build.lines, i = 0, module = null;
+    $("replay").disabled = true; $("replayStop").disabled = false;
+    document.querySelectorAll("#phases li").forEach(function (li) { li.className = ""; });
+    function step() {
+      if (i >= lines.length) { stopReplay(); $("replayState").textContent = "BUILD SUCCESS - " + order.length + " projects"; return; }
+      var line = lines[i++];
+      var mb = line.match(/^Building (Root|database|service|web Maven Webapp) /);
+      if (mb) {
+        module = mb[1] === "web Maven Webapp" ? "web" : mb[1];
+        document.querySelectorAll(".module").forEach(function (b) { b.classList.toggle("building", b.id === "mod-" + module); b.setAttribute("aria-pressed", "false"); });
+        document.querySelectorAll("#phases li").forEach(function (li) { li.className = ""; });
+        $("replayState").textContent = "building " + module + "…";
+      }
+      var mg = line.match(/^--- (\S+?):\S+?:(\S+) \((\S+)\) @ (\S+) ---$/);
+      if (mg) {
+        var ph = phaseOf({ plugin: mg[1], goal: mg[2] });
+        document.querySelectorAll("#phases li").forEach(function (li) {
+          if (li.classList.contains("on")) { li.classList.remove("on"); li.classList.add("passed"); }
+          if (li.dataset.phase === ph) li.classList.add("on");
+        });
+      }
+      var cls = /SUCCESS|Tests run: \d+, Failures: 0/.test(line) ? "ok" : (/^Building /.test(line) ? "prompt" : (/^---/.test(line) ? "" : "dim"));
+      log.insertAdjacentHTML("beforeend", (log.textContent ? "\n" : "") + '<span class="' + cls + '">' + esc(line) + "</span>");
+      log.scrollTop = log.scrollHeight;
+      timer = setTimeout(step, mg ? 380 : 220);
+    }
+    step();
+  });
+
+  /* ---------- 2. packages ---------- */
+  function origin(entry) {
+    if (/^META-INF\//.test(entry)) return /maven\/[^/]+\/database\//.test(entry) ? "database" : /maven\/[^/]+\/service\//.test(entry) ? "service" : /maven\/[^/]+\/web\//.test(entry) ? "web" : "meta";
+    if (/^(database|entity)\//.test(entry) || /WEB-INF\/lib\/database-/.test(entry)) return "database";
+    if (/^(dto|runner|service)\//.test(entry) || /WEB-INF\/lib\/service-/.test(entry)) return "service";
+    if (/^WEB-INF\/|\.jsp$/.test(entry)) return "web";
+    return "meta";
+  }
+  var legend = [["database", "from the database module"], ["service", "from the service module"], ["web", "from the web module"], ["meta", "written by Maven (manifest, pom copies)"]];
+  $("legend").innerHTML = legend.map(function (l) { return '<span class="chip m-' + l[0] + '">' + esc(l[1]) + "</span>"; }).join("");
+  function tree(entries) {
+    return '<ul class="tree">' + entries.map(function (e) {
+      var o = origin(e), note = "";
+      if (/^WEB-INF\/lib\//.test(e)) note = " <small>← a whole jar of another module</small>";
+      if (e === "META-INF/MANIFEST.MF") note = " <small>← see below</small>";
+      return '<li class="m-' + o + '">' + esc(e) + note + "</li>";
+    }).join("") + "</ul>";
+  }
+  function manifest(text) {
+    return '<div class="manifest">' + esc(text).replace(/^([\w-]+):/gm, '<span class="key">$1</span>:') + "</div>";
+  }
+  function term(run) {
+    var out = run.output.map(function (l) { return '<span class="' + (/Exception|Caused|^\s+at /.test(l) ? "err" : "") + '">' + esc(l) + "</span>"; }).join("\n");
+    return '<pre class="term"><span class="dim">' + esc(run.cwd) + '</span>\n<span class="prompt">$</span> ' + esc(run.command) + "\n" + out +
+      '\n<span class="' + (run.exit === 0 ? "ok" : "err") + '">exit code ' + run.exit + "</span></pre>";
+  }
+  var A = C.artifacts, R = C.runs;
+  function kb(n) { return (n / 1024).toFixed(1) + " KB"; }
+  $("pkgs").innerHTML =
+    '<div class="card pkg"><h3>Thin jar <span class="file">' + esc(A.thin.path.split("/").pop()) + " · " + kb(A.thin.size) + "</span></h3>" +
+    '<p class="note">maven-jar-plugin: only the classes of <code>service</code>. The manifest names the other jars it needs.</p>' +
+    tree(A.thin.entries) + manifest(A.thin.manifest) +
+    '<p class="note">Next to it maven-dependency-plugin filled <code>target/lib/</code>: ' + A.lib.map(function (f) { return "<code>" + esc(f) + "</code>"; }).join(", ") + "</p>" +
+    '<label class="switch"><input type="checkbox" id="libToggle" checked> <span><code>lib/</code> next to the jar</span></label>' +
+    '<div id="thinRun">' + term(R.thin) + "</div></div>" +
+    '<div class="card pkg"><h3>Fat jar <span class="file">' + esc(A.fat.path.split("/").pop()) + " · " + kb(A.fat.size) + "</span></h3>" +
+    '<p class="note">maven-assembly-plugin, <code>jar-with-dependencies</code>: the classes of <code>database</code> are unpacked into the same jar. No <code>Class-Path</code> needed.</p>' +
+    tree(A.fat.entries) + manifest(A.fat.manifest) + term(R.fat) + "</div>" +
+    '<div class="card pkg"><h3>web.war <span class="file">' + kb(A.war.size) + "</span></h3>" +
+    '<p class="note">maven-war-plugin: the web module\'s classes in <code>WEB-INF/classes</code>, the jars of the other modules in <code>WEB-INF/lib</code>. No servlet-api jar: it is <code>provided</code> by Tomcat.</p>' +
+    tree(A.war.entries) + manifest(A.war.manifest) + "</div>";
+  $("libToggle").addEventListener("change", function (e) {
+    $("thinRun").innerHTML = term(e.target.checked ? R.thin : R.alone) +
+      (e.target.checked ? "" : '<p class="note">The JVM found <code>UserService</code> in the jar, but <code>UserDao</code> lives in <code>lib/' + esc(A.lib[0]) + "</code>, which is not there.</p>");
+  });
+
+  /* ---------- 3. http ---------- */
+  function wire(text, isResponse) {
+    var head = text.split("\r\n\r\n")[0], body = text.slice(head.length + 4);
+    var lines = head.split("\r\n");
+    var html = lines.map(function (l, i) {
+      if (i === 0) {
+        var cls = isResponse ? (" s" + (l.split(" ")[1] || "")[0]) : "";
+        return '<span class="start' + cls + '">' + esc(l) + '</span><span class="crlf">␍␊</span>';
+      }
+      var p = l.indexOf(":");
+      return '<span class="hname">' + esc(l.slice(0, p)) + "</span>" + esc(l.slice(p)) + '<span class="crlf">␍␊</span>';
+    }).join("\n") + '\n<span class="crlf">␍␊ (empty line: end of headers)</span>';
+    if (body) {
+      var shown = body.length > 420 ? body.slice(0, 420) + "\n… (" + body.length + " characters in total)" : body;
+      html += "\n" + esc(shown);
+    }
+    return html;
+  }
+  var NOTES = {
+    "/": "index.jsp from src/main/webapp. Tomcat compiled it into a servlet (Jasper). A JSP opens a session by default - hence Set-Cookie: JSESSIONID.",
+    "/user?id=1": "UserServlet → UserService → UserDao: the classes of three modules, found by Tomcat in WEB-INF/classes and WEB-INF/lib. Optional.empty because UserDao is a stub.",
+    "/user?id=abc": "Not a number: the servlet calls resp.sendError(400), and Tomcat writes its standard error page."
+  };
+  var ex = C.tomcat.exchanges;
+  $("httpTabs").innerHTML = ex.map(function (e, i) { return '<button role="tab" aria-selected="' + (i === 1) + '" data-i="' + i + '">GET ' + esc(e.path) + "</button>"; }).join("");
+  function showHttp(i) {
+    $("httpReq").innerHTML = wire(ex[i].request, false);
+    $("httpRes").innerHTML = wire(ex[i].response, true);
+    $("httpNote").textContent = NOTES[ex[i].path] || "";
+    document.querySelectorAll("#httpTabs button").forEach(function (b) { b.setAttribute("aria-selected", String(+b.dataset.i === i)); });
+  }
+  document.querySelectorAll("#httpTabs button").forEach(function (b) { b.addEventListener("click", function () { showHttp(+b.dataset.i); }); });
+  showHttp(1);
+
+  /* ---------- 4. release ---------- */
+  var REL = C.release;
+  var relVersion = REL.tag.replace(/^Root-/, "");
+  var nextMatch = REL.commits[1].diff.match(/^\+\s*<version>([^<]+)<\/version>/m);
+  var nextVersion = nextMatch ? nextMatch[1] : "next -SNAPSHOT";
+  var GIT = ["scm-check-modifications", "scm-commit-release", "scm-tag", "scm-commit-development"];
+  var BUILD = ["run-preparation-goals"];
+  var PHASE_TEXT = {
+    "check-poms": "Checks every pom: the version must end with -SNAPSHOT, and there must be an <scm> section (the git address). In 2021 the commit d9a1643 added exactly that <scm> section.",
+    "scm-check-modifications": "git status: with uncommitted changes the plugin refuses to release (\"Cannot prepare the release because you have local modifications\"). Its own files - release.properties, *.releaseBackup - are ignored.",
+    "check-dependency-snapshots": "No -SNAPSHOT dependencies are allowed, except the modules of this same reactor (they get the release version together).",
+    "create-backup-poms": "Copies every pom.xml to pom.xml.releaseBackup - for release:rollback.",
+    "map-release-versions": "Which version to release? In batch mode (-B) the plugin takes the default: " + C.version + " without -SNAPSHOT = " + relVersion + ".",
+    "input-variables": "The tag name. Default format @{project.artifactId}-@{project.version} → " + REL.tag + ".",
+    "map-development-versions": "The next development version. Default: " + nextVersion + ".",
+    "rewrite-poms-for-release": "Writes " + relVersion + " into all four poms: the project's own <version>, the <parent> version and the dependencies on other modules; <scm><tag> becomes " + REL.tag + ".",
+    "generate-release-poms": "Optional release-pom.xml with resolved versions - off by default.",
+    "run-preparation-goals": "Runs mvn clean verify on the release version in a separate Maven process: everything is compiled and all tests run. A failing test stops the release here, before any commit.",
+    "scm-commit-release": "git commit of the four poms: \"[maven-release-plugin] prepare release " + REL.tag + "\".",
+    "scm-tag": "git tag " + REL.tag + " on that commit (an annotated tag: \"[maven-release-plugin] copy for tag " + REL.tag + "\").",
+    "rewrite-poms-for-development": "Writes " + nextVersion + " into the poms and puts the old value back into <scm><tag> - that is why Root/pom.xml still says Root-0.0.1.",
+    "remove-release-poms": "Removes release-pom.xml if it was generated.",
+    "run-completion-goals": "Optional goals after the release - none configured.",
+    "scm-commit-development": "git commit: \"[maven-release-plugin] prepare for next development iteration\" - the same message as the last commit of 2021.",
+    "end-release": "release.properties gets completedPhase=end-release. With pushChanges=true (the default) the commits and the tag are pushed to the <scm> address; the demo passes -DpushChanges=false. release:perform (or release:clean) removes the working files."
+  };
+  var stepper = $("stepper");
+  REL.phases.forEach(function (p, i) {
+    var li = document.createElement("li");
+    var cls = GIT.indexOf(p) >= 0 ? "git" : (BUILD.indexOf(p) >= 0 ? "build" : "");
+    li.innerHTML = '<button class="' + cls + '" aria-pressed="false" data-i="' + i + '"><span class="n">' + (i + 1) + "</span>" + esc(p) + "</button>";
+    stepper.appendChild(li);
+  });
+  function logFor(p) {
+    var i = REL.steps.findIndex(function (s) { return s.indexOf("] ") > 0 && s.replace(/^\[prepare\] \d+\/\d+ /, "") === p; });
+    if (i < 0) return [];
+    var out = [REL.steps[i]];
+    for (var j = i + 1; j < REL.steps.length && !/^\[prepare\]/.test(REL.steps[j]); j++) out.push(REL.steps[j]);
+    return out;
+  }
+  function showPhase(i) {
+    var p = REL.phases[i];
+    var lines = logFor(p);
+    $("phaseInfo").innerHTML = "<h3>" + (i + 1) + ". " + esc(p) + "</h3><p>" + esc(PHASE_TEXT[p] || "") + "</p>" +
+      (lines.length ? '<pre class="term">' + lines.map(function (l) { return /BUILD SUCCESS|Tests run/.test(l) ? '<span class="ok">' + esc(l) + "</span>" : esc(l); }).join("\n") + "</pre>" : "");
+    document.querySelectorAll("#stepper button").forEach(function (b) { b.setAttribute("aria-pressed", String(+b.dataset.i === i)); });
+  }
+  document.querySelectorAll("#stepper button").forEach(function (b) { b.addEventListener("click", function () { showPhase(+b.dataset.i); }); });
+  showPhase(REL.phases.indexOf("run-preparation-goals"));
+
+  function diffHtml(d) {
+    return d.split("\n").filter(function (l) { return !/^(index |--- a|\+\+\+ b)/.test(l) && l !== ""; }).map(function (l) {
+      if (/^diff --git/.test(l)) return '<span class="file">' + esc(l.replace(/^diff --git a\/(\S+) .*/, "$1")) + "</span>";
+      if (/^@@/.test(l)) return '<span class="hunk">' + esc(l) + "</span>";
+      if (/^\+/.test(l)) return '<span class="add">' + esc(l) + "</span>";
+      if (/^-/.test(l)) return '<span class="del">' + esc(l) + "</span>";
+      return '<span class="ctx">' + esc(l) + "</span>";
+    }).join("");
+  }
+  var cm = REL.commits;
+  $("gitline").innerHTML =
+    '<div class="commit new"><span class="dot"></span><div><div class="msg">' + esc(cm[1].hash) + " " + esc(cm[1].subject) + ' <span class="chip m-meta ref">HEAD</span></div>' +
+    '<details><summary>diff: ' + esc(relVersion) + " → " + esc(nextVersion) + '</summary><pre class="diff">' + diffHtml(cm[1].diff) + "</pre></details></div></div>" +
+    '<div class="commit new"><span class="dot"></span><div><div class="msg">' + esc(cm[0].hash) + " " + esc(cm[0].subject) + ' <span class="chip m-web ref">tag ' + esc(REL.tag) + "</span></div>" +
+    '<details open><summary>diff: ' + esc(C.version) + " → " + esc(relVersion) + '</summary><pre class="diff">' + diffHtml(cm[0].diff) + "</pre></details></div></div>" +
+    '<div class="commit"><span class="dot"></span><div><div class="msg">… the commit that was cloned (version ' + esc(C.version) + ")</div></div></div>";
+
+  /* ---------- 5. 2021 ---------- */
+  var H = C.history2021;
+  var STORY = {
+    "6d8a87e": "The whole lesson in one commit: Root + three modules - and their target/ folders with .class, jar and war files, which should never be in git (removed in 2026).",
+    "d9a1643": "Adds the <scm> section with the git address - the release plugin's check-poms phase demands it.",
+    "afa93fd": "The result of release:prepare, committed by hand: versions 0.0.1 in all poms, four pom.xml.releaseBackup and release.properties (written at 16:01, completedPhase=run-preparation-goals: the build had passed, but the plugin's own commit had not happened). Plus the rebuilt target/ folders.",
+    "89ba047": "release.properties again, now written at 16:08 with completedPhase=scm-commit-release, committed as “///”. The release plugin then tagged this commit: Root-0.0.1.",
+    "90749f4": "The plugin's own commit: 0.0.2-SNAPSHOT in all poms. Then pushChanges=true pushed it and the tag to GitHub."
+  };
+  if (H) {
+    $("timeline").innerHTML = H.commits.map(function (c) {
+      var plugin = /maven-release-plugin/.test(c.subject) || c.hash === "89ba047";
+      return '<li class="' + (plugin ? "plugin" : "") + '"><div class="when">' + esc(c.date.slice(11)) + " · " + esc(c.hash) + " · " + esc(c.author) + "</div>" +
+        '<div class="what">' + esc(c.subject) + (c.hash === "89ba047" ? ' <span class="chip m-web">tag Root-0.0.1</span>' : "") + "</div>" +
+        "<p>" + esc(STORY[c.hash] || "") + " <span class=\"note\">(" + c.files.length + " file" + (c.files.length === 1 ? "" : "s") + ")</span></p></li>";
+    }).join("");
+    $("props").innerHTML = H.properties.map(function (p) {
+      return '<pre class="term"><span class="dim"># committed in ' + esc(p.commit) + '</span>\n#' + esc(p.written) + '\n<span class="hl">completedPhase=' + esc(p.completedPhase) + "</span></pre>";
+    }).join("");
+  } else {
+    $("timeline").innerHTML = "<li>The 2021 commits were not in the clone that recorded this page.</li>";
+  }
+})();
+</script>
+</body>
+</html>

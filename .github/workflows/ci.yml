@@ -1,0 +1,131 @@
+name: Build, run and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [11, 17, 21]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      # the same commands as on a developer machine (README "How to run")
+      - name: JUnit tests of all modules (the servlet on an embedded Tomcat)
+        run: ./run.sh test
+      - name: Build all modules and look inside the jars and the war
+        run: ./run.sh build | tee "$RUNNER_TEMP/build.out"
+      # checks: output into a variable first, then grep (never "producer | grep -q" under pipefail)
+      - name: Check what Maven built
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          has() { grep -qF -- "$2" <<< "$1" || fail "expected to find: $2"; }
+          hasnt() { ! grep -qF -- "$2" <<< "$1" || fail "did not expect: $2"; }
+          count() { local n; n="$(grep -cF -- "$2" <<< "$1" || true)"; [ "$n" = "$3" ] || fail "expected $3 x '$2', found $n"; }
+          out="$(cat "$RUNNER_TEMP/build.out")"
+          log="$(cat Root/target/build.log)"
+          # the reactor order and the tests of every module really ran (8 tests)
+          count "$log" "Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time" 1
+          count "$log" "Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time" 1
+          count "$log" "Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time" 1
+          order="$(grep -oE 'Building (Root|database|service|web Maven Webapp) ' <<< "$log" | tr -d '\n')"
+          [ "$order" = "Building Root Building database Building service Building web Maven Webapp " ] || fail "reactor order: $order"
+          # thin jar: Class-Path to lib/, and lib/ has only the database module (no test jars)
+          v="$(sed -n '/<artifactId>Root<\/artifactId>/{n;s/.*<version>\(.*\)<\/version>.*/\1/p;q}' Root/pom.xml)"
+          has "$out" "Class-Path: lib/database-$v.jar"
+          [ "$(ls Root/service/target/lib)" = "database-$v.jar" ] || fail "lib/: $(ls Root/service/target/lib)"
+          count "$out" "userService.getUser(1) = Optional.empty" 2
+          has "$out" "java.lang.NoClassDefFoundError: database/UserDao"
+          # fat jar: the database classes inside
+          has "$(jar tf Root/service/target/service-$v-jar-with-dependencies.jar)" "database/UserDao.class"
+          # war: the module jars inside, the Servlet API not (scope provided)
+          war="$(jar tf Root/web/target/web.war)"
+          has "$war" "WEB-INF/lib/service-$v.jar"
+          has "$war" "WEB-INF/lib/database-$v.jar"
+          hasnt "$war" "servlet-api"
+          [ "$(grep -c '^WEB-INF/lib/.' <<< "$war")" = 2 ] || fail "WEB-INF/lib: $(grep '^WEB-INF/lib/' <<< "$war")"
+      - name: The web module on Tomcat 9 in Docker
+        run: ./run.sh web
+      - name: Check what Tomcat answers
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          has() { grep -qF -- "$2" <<< "$1" || fail "expected to find: $2"; }
+          url=http://localhost:8082
+          has "$(curl -fsS "$url/")" "<h2>Hello World!</h2>"
+          user="$(curl -fsS "$url/user?id=7")"
+          has "$user" "userService.getUser(7) = Optional.empty"
+          has "$user" "UserServlet (module web) -> UserService (module service) -> UserDao (module database)"
+          has "$(curl -fsS -D - -o /dev/null "$url/user")" "Content-Type: text/plain;charset=UTF-8"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/user?id=abc")" = 400 ] || fail "/user?id=abc is not 400"
+          logs="$(docker compose logs tomcat)"
+          has "$logs" "Deployment of web application directory [/usr/local/tomcat/webapps/ROOT] has finished"
+      - name: Stop Tomcat
+        if: always()
+        run: ./run.sh stop
+      - name: maven-release-plugin in a throw-away clone
+        run: ./run.sh release-demo | tee "$RUNNER_TEMP/release.out"
+      - name: Check what the release plugin did
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          has() { grep -qF -- "$2" <<< "$1" || fail "expected to find: $2"; }
+          out="$(cat "$RUNNER_TEMP/release.out")"
+          has "$out" "[prepare] 17/17 end-release"
+          has "$out" "Tagging release with the label Root-"
+          has "$out" "[maven-release-plugin] prepare release Root-"
+          has "$out" "[maven-release-plugin] prepare for next development iteration"
+          has "$out" "release.properties: removed"
+          # the real repository is untouched: no new commits, tags or files
+          [ -z "$(git status --porcelain)" ] || fail "the repository changed: $(git status --porcelain)"
+          [ -z "$(git tag -l 'Root-0.0.[2-9]*')" ] || fail "a release tag appeared in the real repository"
+
+  pages:
+    name: Publish the "under the hood" page
+    needs: run
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the page shows the 2021 commits too, so the whole history is needed
+          fetch-depth: 0
+      - uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+      # the page shows real output: record it from this commit's code on every deploy
+      - name: Record the build, the jars, Tomcat's answers and the release demo
+        run: python3 site/capture.py
+      - name: Build the site
+        run: |
+          mkdir _site
+          cp site/index.html site/captures.js _site/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5

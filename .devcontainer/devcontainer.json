@@ -1,0 +1,23 @@
+// 2026: GitHub Codespaces / Dev Containers - run the project in the browser without installing anything.
+// "Open in GitHub Codespaces" in README.md creates a cloud machine with JDK 17 and Docker, runs ./run.sh build
+// (all modules + a look inside the jars and the war) and ./run.sh web (Tomcat 9 with web.war on port 8082).
+// In the terminal: ./run.sh release-demo, ./run.sh test.
+{
+  "name": "Maven modules (JDK 17 + Docker)",
+  // mcr.microsoft.com/devcontainers/java:1-17-bookworm without its broken Yarn apt repository (see Dockerfile)
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    // docker compose inside the codespace, for the Tomcat container of ./run.sh web
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [8082],
+  "portsAttributes": {
+    "8082": { "label": "Tomcat 9 (web.war)", "onAutoForward": "openBrowser" }
+  },
+  // every time the codespace starts: build every module, then start Tomcat with the war
+  "postStartCommand": "./run.sh build && ./run.sh web",
+  "customizations": {
+    "codespaces": { "openFiles": ["README.md"] },
+    "vscode": { "extensions": ["vscjava.vscode-java-pack"] }
+  }
+}

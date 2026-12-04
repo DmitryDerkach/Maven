@@ -1,3 +1,24 @@
-/.project
-/.classpath
-/.settings/
+# fix 2026: in 2021 only the Eclipse files were ignored here (and in a .gitignore of every module),
+# so mvn package results (target/ with .class, jar and war files) went into git.
+
+# Compiled output (mvn package / ./run.sh build)
+target/
+*.class
+
+# maven-release-plugin working files (mvn release:prepare writes them, release:perform or release:clean removes them)
+release.properties
+*.releaseBackup
+
+# Eclipse
+.classpath
+.project
+.settings/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# OS / misc
+.DS_Store
+Thumbs.db
+*.log
